@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 from analysis_history import history
+from report_pdf import markup, pdf
 import subprocess
 import tempfile
 import sys
@@ -110,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404)
         if name != 'index.html':
             return self.reply(200, path.read_bytes(), FILES[name])
-        page = path.read_text().replace("connect-src 'none'", "connect-src 'self'")
+        page = path.read_text().replace("connect-src 'none'", "connect-src 'self';frame-src blob:")
         label = html.escape(f'{base} · {model}')
         provider = 'codex' if args.codex else 'api'
         page = page.replace('<title>', f'<meta name="model" data-provider="{provider}" content="{label}"><title>')
@@ -121,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (self.headers.get('Host') != host or self.headers.get('Origin') != 'http://' + host
-                or self.path not in {prefix + a for a in ('history', 'analyze', 'clear', 'import')} or self.headers.get('Content-Type') != 'application/json'):
+                or self.path not in {prefix + a for a in ('history', 'analyze', 'clear', 'import', 'pdf')} or self.headers.get('Content-Type') != 'application/json'):
             return self.reply(403)
         try:
             size = int(self.headers.get('Content-Length', 0))
@@ -133,7 +134,27 @@ class Handler(BaseHTTPRequestHandler):
         try:
             def generate(payload):
                 return codex_complete(payload) if args.codex else complete(endpoint, model, key, payload)
-            result = history(self.path[len(prefix):], sample, (demo, args.codex, base, model), generate)
+            action = self.path[len(prefix):]
+            namespace = (demo, args.codex, base, model)
+            if action == 'pdf':
+                status, raw = history('history', sample, namespace, generate)
+                if status != 200:
+                    return self.reply(status, raw)
+                turns = json.loads(raw)
+                if not turns or turns[-1]['id'] != sample['revision']:
+                    return self.reply(409, '请先重新读取本机记录。')
+                text = '\n\n'.join(f"### {i} · {t['question']}\n\n{t['answer']}" for i, t in enumerate(turns, 1))
+                try:
+                    document = pdf(str(sample['title'])[:120], str(sample['period'])[:100]+'　 /　'+model, text)
+                except (OSError, subprocess.SubprocessError):
+                    return self.reply(503, '本机生成 PDF 失败，请检查 Chrome 安装，或在正文视图用浏览器打印。')
+                return self.reply(200, document, 'application/pdf')
+            result = history(action, sample, namespace, generate)
+            if result[0] == 200:
+                turns = json.loads(result[1])
+                for turn in turns:
+                    turn['markup'] = markup(turn.pop('answer'))
+                return self.reply(200, json.dumps(turns, ensure_ascii=False), 'application/json')
         except (sqlite3.Error, PermissionError):
             result = 500, '本机缓存读写失败，请检查 ~/.wetrace 的权限和剩余空间。'
         except AttributeError:

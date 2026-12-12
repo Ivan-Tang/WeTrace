@@ -376,7 +376,67 @@ function analysisPane(data,priorQuestion){
  add(report,'h2','分析结果')
  const status=add(report,'p','正在读取本机记录…')
  status.setAttribute('role','status')
+ const title=chats[chat][1]+' · 对话分析'
+ const period=messages[0][1].slice(0,10)+' — '+messages.at(-1)[1].slice(0,10)+'　 /　'+rows.length+' 条消息'
+ const toolbar=add(report,'div','')
+ toolbar.className='reportTools'
+ const font=pick(toolbar,['小号','标准','大号'],1,n=>log.style.fontSize=[15,17,20][n]+'px')
+ font.setAttribute('aria-label','正文字号')
+ const pdfButton=btn(toolbar,'PDF 预览',()=>showPDF(false))
+ const download=btn(toolbar,'下载 PDF',()=>showPDF(true))
+ const frame=add(report,'iframe','')
+ frame.title='分析报告 PDF'
+ frame.hidden=true
  const log=add(report,'div','')
+ log.className='reportText'
+ let pdfURL,version=0
+ function resetPDF(){
+  version++
+  if(pdfURL)URL.revokeObjectURL(pdfURL)
+  pdfURL=null
+  frame.removeAttribute('src')
+  frame.hidden=true;log.hidden=font.hidden=false
+  pdfButton.textContent='PDF 预览'
+  pdfButton.disabled=download.disabled=false
+ }
+ const observer=new MutationObserver(()=>{
+  if(!report.isConnected){resetPDF();observer.disconnect()}
+ })
+ observer.observe(out,{childList:true})
+ async function showPDF(save){
+  if(!save&&!frame.hidden){
+   frame.hidden=true;log.hidden=font.hidden=false
+   pdfButton.textContent='PDF 预览'
+   return
+  }
+  const seq=version
+  pdfButton.disabled=download.disabled=true
+  try{
+   if(!pdfURL){
+    pdfButton.textContent='生成中…'
+    const res=await fetch('pdf',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({fingerprint,revision:turns.at(-1).id,title,period})})
+    if(!res.ok)throw Error(await res.text())
+    const blob=await res.blob()
+    if(seq!==version)return
+    pdfURL=URL.createObjectURL(blob)
+   }
+   if(save){
+    const a=add(toolbar,'a','')
+    a.href=pdfURL;a.download=title+'.pdf';a.click();a.remove()
+   }else{
+    frame.src=pdfURL
+    frame.hidden=false;log.hidden=font.hidden=true
+   }
+  }catch(e){status.textContent=e.message||'PDF 生成失败。'}
+  finally{
+   if(seq===version){
+    pdfButton.textContent=frame.hidden?'PDF 预览':'查看正文'
+    pdfButton.disabled=download.disabled=false
+   }
+  }
+ }
+ toolbar.hidden=true
  const send=btn(setup,'确认发送并分析',()=>request('analyze'))
  send.className='submitAI'
  const reload=btn(setup,'重新读取',()=>request('history'))
@@ -392,15 +452,21 @@ function analysisPane(data,priorQuestion){
  let turns=[],fingerprint,ready=false
  const scopeKey=JSON.stringify([chat,chats[chat][1],messages])
  function render(){
+  resetPDF()
+  toolbar.hidden=!turns.length
   log.replaceChildren()
   for(const [n,turn] of turns.entries()){
-   add(log,'h3',(n+1)+' · '+turn.question+(turn.imported?'（导入）':''))
-   for(const part of turn.answer.split(/(\[\d+\])/)){
-    const row=/^\[\d+\]$/.test(part)&&rows[Number(part.slice(1,-1))-1]
-    if(row){
-     const link=btn(log,part,()=>locate(row.i))
-     link.title=row.excerpt
-    }else log.append(part)
+   const item=add(log,'div','')
+   add(item,'h3',(n+1)+' · '+turn.question+(turn.imported?'（导入）':'')).className='asked'
+   // The local server escapes model text and emits only fixed formatting tags.
+   const body=add(item,'div','')
+   body.innerHTML=turn.markup
+   for(const cite of body.querySelectorAll('i')){
+    const row=rows[Number(cite.textContent.slice(1,-1))-1]
+    if(!row)continue
+    const link=btn(cite,cite.textContent,()=>locate(row.i))
+    link.title=row.excerpt
+    cite.replaceWith(link)
    }
   }
   legacy.hidden=!!turns.length

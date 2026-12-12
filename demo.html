@@ -20,6 +20,23 @@ h1,#detail span{overflow-wrap:anywhere;min-width:0}header>div{max-width:100%}
 .analysis article{border-left:3px solid #147b65;padding:0 18px;white-space:pre-wrap}
 .analysis article button{padding:0 5px;color:#147b65}
 @media(max-width:850px){.analysis{grid-template-columns:minmax(0,1fr)}}
+.analysis{grid-template-columns:minmax(270px,31%) minmax(0,1fr);align-items:start;gap:22px}
+#output.analysis article{min-width:0;background:white;padding:22px clamp(16px,2.5vw,42px);border:1px solid #dce6e1;white-space:normal;border-radius:12px}
+.reportTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid #dce6e1;padding-bottom:14px}
+.analysis iframe{width:100%;height:78vh;border:0}
+.reportText{font-size:17px;line-height:1.85;letter-spacing:.01em}
+#output .reportText p{color:#203832;font-size:inherit;line-height:inherit;margin:.65em 0}
+#output .reportText h2{font-size:1.35em;line-height:1.45;margin:1.5em 0 .6em;color:#115b50}
+.reportText h3{font-size:1.08em;line-height:1.6;margin:1.4em 0 .6em}
+.reportText h3.asked{padding:12px 16px;background:#edf6f2;font-size:.94em;font-weight:500;border-left:3px solid #147b65}
+.reportText table{width:100%;border-collapse:collapse;font-size:.91em;line-height:1.65;margin:1em 0}
+.reportText td,.reportText th{padding:10px 9px;text-align:left;vertical-align:top;border-bottom:1px solid #dce6e1}
+.reportText th{background:#15594e;color:white}
+.reportText tr:nth-child(even){background:#f3f8f6}
+.reportText td:first-child{color:#15594e;font-weight:600;width:21%}
+#output .reportText button{font-size:.78em;color:#116a59;border:none;background:#eaf4ef;padding:1px 4px;line-height:1.5;vertical-align:middle}
+@media(max-width:950px){.analysis{grid-template-columns:minmax(0,1fr)}.reportText table{display:block;overflow:auto}.reportText td{min-width:105px}}
+@media print{.analysis>div:first-child,.analysis iframe,.reportTools,.analysis article>p{display:none!important}#output.analysis article,.analysis,.reportText{display:block!important;break-inside:auto;border:none;padding:0}.reportText tr{break-inside:avoid}}
 </style>
 <aside><strong><svg width="34" height="34" viewBox="0 0 34 34"><path fill="#147b65" d="M1 14Q1 1 17 1T33 14Q33 28 16 28L6 33L7 26Q1 23 1 14"/><path stroke="white" stroke-linecap="round" stroke-width="3" d="M10 14v4m7-9v11m7-8v5"/></svg>WeTrace DEMO</strong>
 <nav></nav><small>●　虚构演示<br>　　上海时间 · UTC+8</small></aside>
@@ -461,7 +478,67 @@ function analysisPane(data,priorQuestion){
  add(report,'h2','分析结果')
  const status=add(report,'p','正在读取本机记录…')
  status.setAttribute('role','status')
+ const title=chats[chat][1]+' · 对话分析'
+ const period=messages[0][1].slice(0,10)+' — '+messages.at(-1)[1].slice(0,10)+'　 /　'+rows.length+' 条消息'
+ const toolbar=add(report,'div','')
+ toolbar.className='reportTools'
+ const font=pick(toolbar,['小号','标准','大号'],1,n=>log.style.fontSize=[15,17,20][n]+'px')
+ font.setAttribute('aria-label','正文字号')
+ const pdfButton=btn(toolbar,'PDF 预览',()=>showPDF(false))
+ const download=btn(toolbar,'下载 PDF',()=>showPDF(true))
+ const frame=add(report,'iframe','')
+ frame.title='分析报告 PDF'
+ frame.hidden=true
  const log=add(report,'div','')
+ log.className='reportText'
+ let pdfURL,version=0
+ function resetPDF(){
+  version++
+  if(pdfURL)URL.revokeObjectURL(pdfURL)
+  pdfURL=null
+  frame.removeAttribute('src')
+  frame.hidden=true;log.hidden=font.hidden=false
+  pdfButton.textContent='PDF 预览'
+  pdfButton.disabled=download.disabled=false
+ }
+ const observer=new MutationObserver(()=>{
+  if(!report.isConnected){resetPDF();observer.disconnect()}
+ })
+ observer.observe(out,{childList:true})
+ async function showPDF(save){
+  if(!save&&!frame.hidden){
+   frame.hidden=true;log.hidden=font.hidden=false
+   pdfButton.textContent='PDF 预览'
+   return
+  }
+  const seq=version
+  pdfButton.disabled=download.disabled=true
+  try{
+   if(!pdfURL){
+    pdfButton.textContent='生成中…'
+    const res=await fetch('pdf',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({fingerprint,revision:turns.at(-1).id,title,period})})
+    if(!res.ok)throw Error(await res.text())
+    const blob=await res.blob()
+    if(seq!==version)return
+    pdfURL=URL.createObjectURL(blob)
+   }
+   if(save){
+    const a=add(toolbar,'a','')
+    a.href=pdfURL;a.download=title+'.pdf';a.click();a.remove()
+   }else{
+    frame.src=pdfURL
+    frame.hidden=false;log.hidden=font.hidden=true
+   }
+  }catch(e){status.textContent=e.message||'PDF 生成失败。'}
+  finally{
+   if(seq===version){
+    pdfButton.textContent=frame.hidden?'PDF 预览':'查看正文'
+    pdfButton.disabled=download.disabled=false
+   }
+  }
+ }
+ toolbar.hidden=true
  const send=btn(setup,'确认发送并分析',()=>request('analyze'))
  send.className='submitAI'
  const reload=btn(setup,'重新读取',()=>request('history'))
@@ -477,15 +554,21 @@ function analysisPane(data,priorQuestion){
  let turns=[],fingerprint,ready=false
  const scopeKey=JSON.stringify([chat,chats[chat][1],messages])
  function render(){
+  resetPDF()
+  toolbar.hidden=!turns.length
   log.replaceChildren()
   for(const [n,turn] of turns.entries()){
-   add(log,'h3',(n+1)+' · '+turn.question+(turn.imported?'（导入）':''))
-   for(const part of turn.answer.split(/(\[\d+\])/)){
-    const row=/^\[\d+\]$/.test(part)&&rows[Number(part.slice(1,-1))-1]
-    if(row){
-     const link=btn(log,part,()=>locate(row.i))
-     link.title=row.excerpt
-    }else log.append(part)
+   const item=add(log,'div','')
+   add(item,'h3',(n+1)+' · '+turn.question+(turn.imported?'（导入）':'')).className='asked'
+   // The local server escapes model text and emits only fixed formatting tags.
+   const body=add(item,'div','')
+   body.innerHTML=turn.markup
+   for(const cite of body.querySelectorAll('i')){
+    const row=rows[Number(cite.textContent.slice(1,-1))-1]
+    if(!row)continue
+    const link=btn(cite,cite.textContent,()=>locate(row.i))
+    link.title=row.excerpt
+    cite.replaceWith(link)
    }
   }
   legacy.hidden=!!turns.length
@@ -665,8 +748,8 @@ async function start(){
   if(mode===4&&!$('#year').value)mode=0;render()}
  $('#step').onchange=render;$('#side input').oninput=showList;$('#print').onclick=()=>window.print()
  window.onresize=()=>Object.values(charts).forEach(c=>c.resize())
- render()
  const resume=location.hash.match(/^#analysis=(\d+),(\d+),([\d-]*),([\d-]*)$/)
+ render()
  if(resume&&document.querySelector('meta[name=model]')&&chats[+resume[1]]&&analysisSizes[+resume[2]]){
   chat=+resume[1];analysisChoice=+resume[2]
   el('from').value=resume[3];el('to').value=resume[4]

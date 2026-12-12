@@ -47,3 +47,15 @@ class HistoryTests(unittest.TestCase):
             self.body['question'] = str(i)
             self.body['revision'] = json.loads(self.call('analyze')[1])[-1]['id']
         self.assertEqual([t['question'] for t in self.generate.call_args.args[0]['history']], list('123456'))
+
+
+class ReportTests(unittest.TestCase):
+    def test_safe_formatting(self):
+        from report_pdf import markup
+        result = markup('## 主题\n**正文** [23] <script>alert(1)</script>\n|时间|说明|\n|---|---|\n|今天|<img>|')
+        self.assertIn('<h2>主题</h2>', result)
+        self.assertIn('<b>正文</b>', result)
+        self.assertIn('<i>[23]</i>', result)
+        self.assertIn('<table', result)
+        self.assertNotIn('<script', result)
+        self.assertNotIn('<img', result)
