@@ -8,3 +8,14 @@ h1,#detail span{overflow-wrap:anywhere;min-width:0}header>div{max-width:100%}
 @media print{#tabs,#extra,.filters,.pager{display:none}#output .cloud button{display:inline-block}}
 .demo{background:#ffedc9;color:#79501d;padding:10px 16px;border-radius:10px;margin-bottom:18px}
 .reader{display:grid;grid-template-columns: minmax(160px,22%) minmax(0,1fr);gap:14px}#contactList{max-height:68vh;overflow:auto;background:white;border-radius:14px;padding:8px}#output #contactList button{display:block;overflow:hidden;text-overflow:ellipsis;width:98%;text-align:left;white-space:nowrap;border:none;padding:12px}.reader .pager{margin:0 0 10px}.reader .pager button{padding:6px 10px}@media(max-width:800px){.reader{display:block}#contactList{display:none}}
+.analysis{display:grid;grid-template-columns:minmax(280px,2fr) minmax(0,3fr);gap:28px;line-height:1.8;overflow-wrap:anywhere}
+.analysis textarea{display:block;width:100%;min-height:7em;resize:vertical;border:1px solid #ccdcd6;border-radius:9px;padding:12px;font:inherit;color:inherit;margin-bottom:10px}
+.analysis button{margin:2px;padding:5px 9px}
+.analysis p{color:#516963;font-size:13px}
+.analysis summary{cursor:pointer;color:#147b65}
+.analysis pre{font:inherit;white-space:pre-wrap;max-height:310px;overflow:auto}
+.analysis .submitAI{background:#147b65;color:white;margin-top:16px;padding:9px 16px}
+.analysis button:disabled{opacity:.55;cursor:wait}
+.analysis article{border-left:3px solid #147b65;padding:0 18px;white-space:pre-wrap}
+.analysis article button{padding:0 5px;color:#147b65}
+@media(max-width:850px){.analysis{grid-template-columns:minmax(0,1fr)}}

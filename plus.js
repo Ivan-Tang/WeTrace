@@ -57,7 +57,7 @@ function openView(v){
  view=v;token++
  el('dashboard').hidden=!!v;el('plus').hidden=!v;el('detail').hidden=!!v
  const tabs=clear('tabs')
- ;['统计概览','聊天记录','词云与词频','双人互动'].forEach((s,i)=>btn(tabs,s,()=>{if(i===0){go(scope,chat);return}openView(i)}).className=i===v?'on':'')
+ ;['统计概览','聊天记录','词云与词频','双人互动','AI 分析'].forEach((s,i)=>btn(tabs,s,()=>{if(i===0){go(scope,chat);return}openView(i)}).className=i===v?'on':'')
  if(!v){clear('output');return}
  if(v===3&&(chat===null||chats[chat][2]!==1)){
   scope=1;el('scope').value=1;el('find').value=''
@@ -74,10 +74,15 @@ function refresh(){
  el('output').className=''
  clear('extra');const out=clear('output')
  const a=el('from').value,b=el('to').value
- $('h1').textContent=['','聊天记录','词云与词频','双人互动'][view]
+ $('h1').textContent=['','聊天记录','词云与词频','双人互动','AI 分析'][view]
  el('period').textContent=(chat===null?el('scope').selectedOptions[0].text:chats[chat][1])+' · '+(a||'最早')+' — '+(b||'最新')
  if(a&&b&&a>b){out.textContent='请把开始日期调到结束日期之前';return}
  if(view===3&&(chat===null||chats[chat][2]!==1)){out.textContent='请选择一位私聊联系人';return}
+ if(view===4){
+  const target=document.querySelector('meta[name=model]')
+  if(!target){out.textContent='请双击「启动AI分析.command」或运行 python3 analyze.py 配置模型。当前离线页面不会发送消息。';return}
+  if(chat===null){out.textContent='请在上方选择一个会话。只分析该会话中选定日期的文字与引用回复。';return}
+ }
  for(let i=0;i<records.byteLength;i+=9){
   if(chat!==null?cid(i)!==chat:scope&&chats[cid(i)][2]!==scope)continue
   if((a&&dateAt(i)<a)||(b&&dateAt(i)>b))continue
@@ -87,7 +92,7 @@ function refresh(){
  out.textContent='正在本机读取正文…'
  ;(bodyPromise??=loadBodies()).then(data=>{
   if(seq!==token)return
-  return view===1?browserPane(data):cloudPane(data,seq)
+  return view===4?analysisPane(data):view===1?browserPane(data):cloudPane(data,seq)
  }).catch(e=>{out.textContent='加载失败，请运行更新统计.command。'+e.message})
 }
 function contactList(){
@@ -311,4 +316,75 @@ function interaction(){
  const time=add(out,'section','');add(time,'h2','每天估算交流时长 · 分钟')
  plot(time,[...daily.keys()],[['分钟',[...daily.values()].map(t=>+t.toFixed(1))]])
  add(out,'p','排除系统和未知发送者。段内换人时用相邻消息的时间差估算回复速度。时长为各段首末消息跨度之和，含等待时间，单条记零。图表只显示有记录的日期和月份。早晚安按文字匹配，间隔可能受记录缺失影响。')
+}
+
+let analysisLimit=40
+function analysisPane(data,priorQuestion){
+ const out=clear('output')
+ out.className='analysis'
+ const rows=[],aliases=new Map([[0,'我']])
+ let total=0,budget=analysisLimit*50
+ for(let n=ids.length-1;n>=0;n--){
+  const i=ids[n],text=data[i/9]
+  if(![0,11].includes(kindAt(i))||!text?.trim())continue
+  total++
+  if(rows.length>=analysisLimit||budget<=0)continue
+  const limit=Math.min(800,budget)
+  const excerpt=text.length>limit?text.slice(0,limit)+'…（截断）':text
+  rows.push({i,excerpt})
+  budget-=excerpt.length
+ }
+ if(!total){out.textContent='这段时间没有文字或引用回复，请调整日期。';return}
+ const messages=rows.reverse().map(({i,excerpt},n)=>{
+  if(!aliases.has(who(i)))aliases.set(who(i),'成员'+aliases.size)
+  return [n+1,clock(stamp(i)),aliases.get(who(i)),excerpt]
+ })
+ const setup=add(out,'div','')
+ add(setup,'h2','分析哪些内容？')
+ const tasks=['归纳主要话题、分歧和讨论结果。','按时间梳理语气变化及对应事件。','整理明确的约定、负责人、期限和未决事项。']
+ const question=add(setup,'textarea','')
+ question.value=priorQuestion??tasks[0];question.maxLength=500;question.placeholder='输入你想了解的问题'
+ question.setAttribute('aria-label','分析问题')
+ const choices=add(setup,'div','')
+ ;['话题摘要','语气变化','约定与待办'].forEach((name,n)=>btn(choices,name,()=>{question.value=tasks[n]}))
+ add(setup,'p',document.querySelector('meta[name=model]').content)
+ add(setup,'p','提交后，问题、时间、发言代号及预览中的正文将发往上述接口，可能计费。正文可能含姓名等隐私，请先核对。')
+ const sizes=[10,40,120]
+ const size=pick(setup,sizes.map(n=>'最多 '+n+' 条 · '+n*50+' 字符'),sizes.indexOf(analysisLimit),n=>{
+  analysisLimit=sizes[n]
+  analysisPane(data,question.value)
+ })
+ size.setAttribute('aria-label','样本上限')
+ const preview=add(setup,'details','')
+ add(preview,'summary',`查看将发送的最近 ${rows.length} 条 / 共 ${total} 条文字与引用回复`)
+ add(preview,'pre',messages.map(m=>JSON.stringify(m)).join('\n'))
+ const report=add(out,'article','')
+ add(report,'h2','分析结果')
+ const answer=add(report,'div','选择预设或直接编辑问题。模型可能误读对话，请点击引用核对原文。')
+ const send=btn(setup,'确认发送并分析',async()=>{
+  const q=question.value.trim()
+  if(!q){question.focus();return}
+  size.disabled=send.disabled=question.disabled=true
+  for(const b of choices.children)b.disabled=true
+  answer.textContent='正在分析…'
+  try{
+   const response=await fetch('analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,messages})})
+   const result=await response.text()
+   answer.replaceChildren()
+   if(!response.ok){answer.textContent=result||'请求失败，请重启分析服务。';return}
+   for(const part of result.split(/(\[\d+\])/)){
+    const row=/^\[\d+\]$/.test(part)&&rows[Number(part.slice(1,-1))-1]
+    if(row){
+     const link=btn(answer,part,()=>locate(row.i))
+     link.title=row.excerpt
+    }else answer.append(part)
+   }
+   add(answer,'p','仅基于预览样本。引用由模型生成，请核对原文。')
+  }catch{answer.textContent='无法连接本机服务，请检查启动器是否仍在运行。'}
+  finally{
+   size.disabled=send.disabled=question.disabled=false
+   for(const b of choices.children)b.disabled=false
+  }
+ })
+ send.className='submitAI'
 }
