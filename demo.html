@@ -139,6 +139,7 @@ function options(){
  if(el('contactList'))contactList()
 }
 function openView(v){
+ if(v!==4&&location.hash.startsWith('#analysis='))history.replaceState(null,'',location.pathname)
  view=v;token++
  el('dashboard').hidden=!!v;el('plus').hidden=!v;el('detail').hidden=!!v
  const tabs=clear('tabs')
@@ -414,6 +415,7 @@ function analysisPane(data,priorQuestion){
  const rows=[],aliases=new Map([[0,'我']])
  const model=document.querySelector('meta[name=model]')
  analysisChoice??=model.dataset.provider==='codex'?3:1
+ history.replaceState(null,'','#analysis='+[chat,analysisChoice,el('from').value,el('to').value].join(','))
  const [count,capacity,perMessage]=analysisSizes[analysisChoice]
  let total=0,budget=capacity,truncated=0
  for(let n=ids.length-1;n>=0;n--){
@@ -457,33 +459,78 @@ function analysisPane(data,priorQuestion){
  add(preview,'pre',messages.map(m=>JSON.stringify(m)).join('\n'))
  const report=add(out,'article','')
  add(report,'h2','分析结果')
- const answer=add(report,'div','选择预设或直接编辑问题。模型可能误读对话，请点击引用核对原文。')
- const send=btn(setup,'确认发送并分析',async()=>{
-  const q=question.value.trim()
-  if(!q){question.focus();return}
-  size.disabled=send.disabled=question.disabled=true
-  for(const b of choices.children)b.disabled=true
-  answer.textContent='正在分析…'
-  try{
-   const response=await fetch('analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,messages})})
-   const result=await response.text()
-   answer.replaceChildren()
-   if(!response.ok){answer.textContent=result||'请求失败，请重启分析服务。';return}
-   for(const part of result.split(/(\[\d+\])/)){
+ const status=add(report,'p','正在读取本机记录…')
+ status.setAttribute('role','status')
+ const log=add(report,'div','')
+ const send=btn(setup,'确认发送并分析',()=>request('analyze'))
+ send.className='submitAI'
+ const reload=btn(setup,'重新读取',()=>request('history'))
+ const erase=btn(setup,'清除本组问答',()=>{
+  if(confirm('删除本机当前样本的全部问答？聊天原文不受影响。'))request('clear')
+ })
+ const legacy=add(setup,'details','')
+ add(legacy,'summary','导入旧回答')
+ add(legacy,'p','请核对会话、日期与样本档位，并在上方填入原问题。导入仅保存在本机，引用编号取决于样本是否一致。')
+ const pasted=add(legacy,'textarea','')
+ pasted.placeholder='粘贴旧页面的分析结果'
+ const store=btn(legacy,'仅保存到本机',()=>request('import'))
+ let turns=[],fingerprint,ready=false
+ const scopeKey=JSON.stringify([chat,chats[chat][1],messages])
+ function render(){
+  log.replaceChildren()
+  for(const [n,turn] of turns.entries()){
+   add(log,'h3',(n+1)+' · '+turn.question+(turn.imported?'（导入）':''))
+   for(const part of turn.answer.split(/(\[\d+\])/)){
     const row=/^\[\d+\]$/.test(part)&&rows[Number(part.slice(1,-1))-1]
     if(row){
-     const link=btn(answer,part,()=>locate(row.i))
+     const link=btn(log,part,()=>locate(row.i))
      link.title=row.excerpt
-    }else answer.append(part)
+    }else log.append(part)
    }
-   add(answer,'p','仅基于预览样本。引用由模型生成，请核对原文。')
-  }catch{answer.textContent='无法连接本机服务，请检查启动器是否仍在运行。'}
-  finally{
-   size.disabled=send.disabled=question.disabled=false
-   for(const b of choices.children)b.disabled=false
   }
- })
- send.className='submitAI'
+  legacy.hidden=!!turns.length
+  erase.hidden=!turns.length
+  send.textContent=turns.length?'确认发送并追问':'确认发送并分析'
+  question.placeholder=turns.length?'继续追问，例如“第二点有哪些原文依据？”':'输入你想了解的问题'
+  status.textContent=turns.length?
+   '本机已保存 '+turns.length+' 轮。追问会再次发送样本和最近 '+Math.min(6,turns.length)+' 轮问答。请点击引用核对原文。':
+   '问答将以明文保存在本机。模型可能误读对话，请点击引用核对原文。'
+ }
+ async function request(action){
+  const q=question.value.trim()
+  if(['import','analyze'].includes(action)&&!q){question.focus();return}
+  if(action==='import'&&!pasted.value.trim()){pasted.focus();return}
+  const controls=[size,send,question,reload,erase,store,pasted,...choices.children]
+  for(const control of controls)control.disabled=true
+  status.textContent=action==='analyze'?'正在分析…':'正在更新本机记录…'
+  try{
+   if(!fingerprint){
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scopeKey))
+    fingerprint=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
+   }
+   const payload={fingerprint,revision:turns.at(-1)?.id??0}
+   if(action==='analyze')Object.assign(payload,{question:q,messages})
+   if(action==='import')Object.assign(payload,{question:q,answer:pasted.value})
+   const res=await fetch(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+   if(!res.ok){
+    if(res.status===409)ready=false
+    status.textContent=await res.text()||'请重新启动新版分析服务。'
+    return
+   }
+   turns=await res.json()
+   ready=true
+   if(action==='clear')question.value=tasks[0]
+   else if(action!=='history'||(turns.length&&question.value===tasks[0]))question.value=''
+   pasted.value=''
+   render()
+  }catch{status.textContent='无法连接本机服务，请检查启动器并重新读取。'}
+  finally{
+   for(const control of controls)control.disabled=false
+   send.disabled=store.disabled=erase.disabled=!ready
+  }
+ }
+ legacy.hidden=erase.hidden=true
+ request('history')
 }
 </script><script>const $=s=>document.querySelector(s), fmt=n=>n.toLocaleString('en-US'), pct=(n,t)=>(100*n/(t||1)).toFixed(1)+'%'
 const green='#15816a',orange='#edab60',charts={},tabs=['消息总览','私聊分析','群聊分析','其他会话','年度报告']
@@ -619,6 +666,12 @@ async function start(){
  $('#step').onchange=render;$('#side input').oninput=showList;$('#print').onclick=()=>window.print()
  window.onresize=()=>Object.values(charts).forEach(c=>c.resize())
  render()
+ const resume=location.hash.match(/^#analysis=(\d+),(\d+),([\d-]*),([\d-]*)$/)
+ if(resume&&document.querySelector('meta[name=model]')&&chats[+resume[1]]&&analysisSizes[+resume[2]]){
+  chat=+resume[1];analysisChoice=+resume[2]
+  el('from').value=resume[3];el('to').value=resume[4]
+  options();openView(4)
+ }
 }
 start().catch(e=>{$('#period').textContent='加载失败，请重新生成数据并使用新版 Chrome 打开';console.error(e)})
 </script></html>
