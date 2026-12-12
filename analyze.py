@@ -44,9 +44,9 @@ def codex_complete(sample):
     try:
         with tempfile.TemporaryDirectory() as work:
             result = subprocess.run(command, input=json.dumps(sample, ensure_ascii=False),
-                                    cwd=work, env=env, capture_output=True, encoding='utf-8', timeout=180)
+                                    cwd=work, env=env, capture_output=True, encoding='utf-8', timeout=420)
     except subprocess.TimeoutExpired:
-        return 504, 'Codex 分析超过 180 秒，请缩小样本后重试。'
+        return 504, 'Codex 分析超过 420 秒，请缩小样本后重试。'
     except OSError:
         return 503, '无法运行 codex，请检查 CLI 安装与 PATH。'
     if result.returncode or not result.stdout.strip():
@@ -110,7 +110,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, path.read_bytes(), FILES[name])
         page = path.read_text().replace("connect-src 'none'", "connect-src 'self'")
         label = html.escape(f'{base} · {model}')
-        page = page.replace('<title>', f'<meta name="model" content="{label}"><title>')
+        provider = 'codex' if args.codex else 'api'
+        page = page.replace('<title>', f'<meta name="model" data-provider="{provider}" content="{label}"><title>')
         page = page.replace('离线存档', '虚构演示' if demo else ('Codex 分析' if args.codex else '已配置 API'))
         if demo:
             page = page.replace('<main>', '<main><div class="demo">演示模式 · 全部为虚构数据</div>')
@@ -122,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403)
         try:
             size = int(self.headers.get('Content-Length', 0))
-            if not 0 < size <= 100000:
+            if not 0 < size <= 1024 * 1024:
                 raise ValueError()
             sample = json.loads(self.rfile.read(size))
         except ValueError:

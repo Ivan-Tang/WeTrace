@@ -318,21 +318,31 @@ function interaction(){
  add(out,'p','排除系统和未知发送者。段内换人时用相邻消息的时间差估算回复速度。时长为各段首末消息跨度之和，含等待时间，单条记零。图表只显示有记录的日期和月份。早晚安按文字匹配，间隔可能受记录缺失影响。')
 }
 
-let analysisLimit=40
+// [message count, total text, per-message text] in UTF-16 units
+const analysisSizes=[[10,500,800],[40,2000,800],[120,6000,800],
+                     [500,20000,4000],[1500,50000,8000],[4000,80000,12000]]
+let analysisChoice
+
 function analysisPane(data,priorQuestion){
  const out=clear('output')
  out.className='analysis'
  const rows=[],aliases=new Map([[0,'我']])
- let total=0,budget=analysisLimit*50
+ const model=document.querySelector('meta[name=model]')
+ analysisChoice??=model.dataset.provider==='codex'?3:1
+ const [count,capacity,perMessage]=analysisSizes[analysisChoice]
+ let total=0,budget=capacity,truncated=0
  for(let n=ids.length-1;n>=0;n--){
   const i=ids[n],text=data[i/9]
   if(![0,11].includes(kindAt(i))||!text?.trim())continue
   total++
-  if(rows.length>=analysisLimit||budget<=0)continue
-  const limit=Math.min(800,budget)
-  const excerpt=text.length>limit?text.slice(0,limit)+'…（截断）':text
-  rows.push({i,excerpt})
-  budget-=excerpt.length
+  if(rows.length>=count||budget<=0)continue
+  let end=Math.min(text.length,perMessage,budget)
+  if(end<text.length&&/[\uD800-\uDBFF]/.test(text[end-1]))end--
+  if(!end){budget=0;continue}
+  const cut=end<text.length
+  if(cut)truncated++
+  rows.push({i,excerpt:text.slice(0,end)+(cut?'…（截断）':'')})
+  budget-=end
  }
  if(!total){out.textContent='这段时间没有文字或引用回复，请调整日期。';return}
  const messages=rows.reverse().map(({i,excerpt},n)=>{
@@ -347,14 +357,16 @@ function analysisPane(data,priorQuestion){
  question.setAttribute('aria-label','分析问题')
  const choices=add(setup,'div','')
  ;['话题摘要','语气变化','约定与待办'].forEach((name,n)=>btn(choices,name,()=>{question.value=tasks[n]}))
- add(setup,'p',document.querySelector('meta[name=model]').content)
+ add(setup,'p',model.content)
  add(setup,'p','提交后，问题、时间、发言代号及预览中的正文将发往上述接口，可能计费。正文可能含姓名等隐私，请先核对。')
- const sizes=[10,40,120]
- const size=pick(setup,sizes.map(n=>'最多 '+n+' 条 · '+n*50+' 字符'),sizes.indexOf(analysisLimit),n=>{
-  analysisLimit=sizes[n]
+ const size=pick(setup,analysisSizes.map(([n,cap])=>'最多 '+n+' 条 · '+cap+' 字符'),analysisChoice,n=>{
+  analysisChoice=n
   analysisPane(data,question.value)
  })
  size.setAttribute('aria-label','样本上限')
+ add(setup,'p',messages[0][1]+' 至 '+messages[messages.length-1][1]+
+  ' · 未纳入 '+(total-rows.length)+' 条 · 截断 '+truncated+' 条')
+ if(count>120)add(setup,'p','长上下文消耗更多额度。若模型输入超限，请减小档位或缩短日期范围。')
  const preview=add(setup,'details','')
  add(preview,'summary',`查看将发送的最近 ${rows.length} 条 / 共 ${total} 条文字与引用回复`)
  add(preview,'pre',messages.map(m=>JSON.stringify(m)).join('\n'))
