@@ -131,8 +131,10 @@ async function start(){
   if(mode===4&&!$('#year').value)mode=0;render()}
  $('#step').onchange=render;$('#side input').oninput=showList;$('#print').onclick=()=>window.print()
  window.onresize=()=>Object.values(charts).forEach(c=>c.resize())
+ const library=location.hash==='#reports'
  const resume=location.hash.match(/^#analysis=(\d+),(\d+),([\d-]*),([\d-]*)$/)
  render()
+ if(library)openView(5)
  if(resume&&document.querySelector('meta[name=model]')&&chats[+resume[1]]&&analysisSizes[+resume[2]]){
   chat=+resume[1];analysisChoice=+resume[2]
   el('from').value=resume[3];el('to').value=resume[4]

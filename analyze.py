@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
-from analysis_history import history
+from analysis_history import catalog, history
 from report_pdf import markup, pdf
 import subprocess
 import tempfile
@@ -122,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (self.headers.get('Host') != host or self.headers.get('Origin') != 'http://' + host
-                or self.path not in {prefix + a for a in ('history', 'analyze', 'clear', 'import', 'pdf')} or self.headers.get('Content-Type') != 'application/json'):
+                or self.path not in {prefix + a for a in ('catalog', 'history', 'analyze', 'clear', 'import', 'pdf')} or self.headers.get('Content-Type') != 'application/json'):
             return self.reply(403)
         try:
             size = int(self.headers.get('Content-Length', 0))
@@ -136,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
                 return codex_complete(payload) if args.codex else complete(endpoint, model, key, payload)
             action = self.path[len(prefix):]
             namespace = (demo, args.codex, base, model)
+            if action == 'catalog':
+                return self.reply(200, json.dumps(catalog(namespace), ensure_ascii=False), 'application/json')
             if action == 'pdf':
                 status, raw = history('history', sample, namespace, generate)
                 if status != 200:

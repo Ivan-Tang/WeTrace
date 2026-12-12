@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from analysis_history import history
+from analysis_history import catalog, history
 
 
 class HistoryTests(unittest.TestCase):
@@ -37,6 +37,25 @@ class HistoryTests(unittest.TestCase):
         self.body.update(revision=turns[-1]['id'])
         self.call('clear')
         self.assertEqual(self.call('history')[1], '[]')
+
+    def test_catalog_backfill_and_clear(self):
+        self.body['answer'] = '旧报告'
+        self.call('import')
+        self.assertEqual(catalog('A'), [])
+        self.body['metadata'] = dict(chat=2, name='小满', choice=5, period='7 月',
+                                     **{'from': '', 'to': ''})
+        saved = json.loads(self.call('history')[1])
+        self.assertEqual(catalog('A')[0]['choice'], 5)
+        self.assertEqual(catalog('B'), [])
+        self.assertEqual(catalog('A')[0]['rounds'], 1)
+        self.generate.assert_not_called()
+        self.body.update(revision=saved[-1]['id'], question='后续？')
+        saved = json.loads(self.call('analyze')[1])
+        self.assertEqual(catalog('A')[0]['question'], '后续？')
+        self.assertEqual(catalog('A')[0]['rounds'], 2)
+        self.body.update(revision=saved[-1]['id'])
+        self.call('clear')
+        self.assertEqual(catalog('A'), [])
 
     def test_failure_and_window(self):
         self.generate.return_value = 502, '失败'

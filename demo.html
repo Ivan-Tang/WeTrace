@@ -44,6 +44,15 @@ h1,#detail span{overflow-wrap:anywhere;min-width:0}header>div{max-width:100%}
 @media print{body:has(#output.analysis){zoom:1}#output.analysis .reportText button{display:inline!important}#output.analysis .reportText table{display:table;overflow:visible}#output.analysis .reportText td{min-width:0}}
 @media(max-width:950px){.analysis{grid-template-columns:minmax(0,1fr)}.reportText table{display:block;overflow:auto}.reportText td{min-width:105px}}
 @media print{.analysis>div:first-child,.analysis iframe,.reportTools,.analysis article>p{display:none!important}#output.analysis article,.analysis,.reportText{display:block!important;break-inside:auto;border:none;padding:0}.reportText tr{break-inside:avoid}}
+.library{max-width:960px;margin:24px auto;background:#fff;padding:20px clamp(14px,3vw,38px);border:1px solid #dce6e1;border-radius:12px}
+.library input{max-width:440px;margin:0;padding:10px 14px}
+#output.library>div:not(.reportText)>button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 18px;width:100%;text-align:left;padding:20px 12px;margin:0;border:0;border-top:1px solid #dce6e1;border-radius:0;font-size:15px;line-height:1.5;color:#284440}
+.library b{font-size:17px;overflow-wrap:anywhere}
+.library span{font-size:14px;color:#516963}
+.library button div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.library em{grid-column:2;grid-row:1/4;align-self:center;color:#116a59;font-style:normal}
+.library .reportText{overflow-wrap:anywhere}
+@media(max-width:600px){.library em{display:none}}
 </style>
 <aside><strong><svg width="34" height="34" viewBox="0 0 34 34"><path fill="#147b65" d="M1 14Q1 1 17 1T33 14Q33 28 16 28L6 33L7 26Q1 23 1 14"/><path stroke="white" stroke-linecap="round" stroke-width="3" d="M10 14v4m7-9v11m7-8v5"/></svg>WeTrace DEMO</strong>
 <nav></nav><small>●　虚构演示<br>　　上海时间 · UTC+8</small></aside>
@@ -162,29 +171,32 @@ function options(){
  s.value=chat??''
  if(el('contactList'))contactList()
 }
-function openView(v){
+function openView(v,saved=null){
+ $('.filters').hidden=el('year').hidden=v===5
+ if(v!==5&&location.hash==='#reports')history.replaceState(null,'',location.pathname)
  if(v!==4&&location.hash.startsWith('#analysis='))history.replaceState(null,'',location.pathname)
  view=v;token++
  el('dashboard').hidden=!!v;el('plus').hidden=!v;el('detail').hidden=!!v
  const tabs=clear('tabs')
- ;['统计概览','聊天记录','词云与词频','双人互动','AI 分析'].forEach((s,i)=>btn(tabs,s,()=>{if(i===0){go(scope,chat);return}openView(i)}).className=i===v?'on':'')
+ ;['统计概览','聊天记录','词云与词频','双人互动','AI 分析','历史分析'].forEach((s,i)=>btn(tabs,s,()=>{if(i===0){go(scope,chat);return}openView(i)}).className=i===v?'on':'')
  if(!v){clear('output');return}
  if(v===3&&(chat===null||chats[chat][2]!==1)){
   scope=1;el('scope').value=1;el('find').value=''
   chat=ranking?.find(a=>id===null&&chats[a[0]]?.[2]===1)?.[0]??null
   options()
  }
- resetView();scrollTo(0,0)
+ resetView(saved);scrollTo(0,0)
 }
-function resetView(){words=type=speaker='';person=0;focusRow=null;refresh()}
-function refresh(){
+function resetView(saved=null){words=type=speaker='';person=0;focusRow=null;refresh(saved)}
+function refresh(saved=null){
  const seq=++token
  page=0;ids=[]
  for(const e of el('output').querySelectorAll('[_echarts_instance_]'))echarts.dispose(e)
  el('output').className=''
  clear('extra');const out=clear('output')
  const a=el('from').value,b=el('to').value
- $('h1').textContent=['','聊天记录','词云与词频','双人互动','AI 分析'][view]
+ $('h1').textContent=['','聊天记录','词云与词频','双人互动','AI 分析','历史分析'][view]
+ if(view===5)return reportLibrary(out,seq)
  el('period').textContent=(chat===null?el('scope').selectedOptions[0].text:chats[chat][1])+' · '+(a||'最早')+' — '+(b||'最新')
  if(a&&b&&a>b){out.textContent='请把开始日期调到结束日期之前';return}
  if(view===3&&(chat===null||chats[chat][2]!==1)){out.textContent='请选择一位私聊联系人';return}
@@ -202,7 +214,7 @@ function refresh(){
  out.textContent='正在本机读取正文…'
  ;(bodyPromise??=loadBodies()).then(data=>{
   if(seq!==token)return
-  return view===4?analysisPane(data):view===1?browserPane(data):cloudPane(data,seq)
+  return view===4?analysisPane(data,undefined,saved,seq):view===1?browserPane(data):cloudPane(data,seq)
  }).catch(e=>{out.textContent='加载失败，请运行更新统计.command。'+e.message})
 }
 function contactList(){
@@ -464,7 +476,80 @@ function renderPlainReport(parent,text){
  }
 }
 
-function analysisPane(data,priorQuestion){
+async function sampleHash(key){
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
+ return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
+}
+
+async function reportLibrary(out,seq){
+ const model=document.querySelector('meta[name=model]')
+ el('period').textContent=model?.content||'离线存档'
+ if(!model){out.textContent='请使用「启动Codex分析.command」或「启动AI分析.command」打开本机历史。';return}
+ history.replaceState(null,'','#reports')
+ out.className='library'
+ const query=add(out,'input','')
+ query.type='search';query.placeholder='搜索会话名或最近的问题'
+ query.setAttribute('aria-label','搜索历史分析')
+ const info=add(out,'p','正在读取本机历史…')
+ const list=add(out,'div','')
+ try{
+  const res=await fetch('catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+  if(!res.ok)throw Error()
+  const reports=await res.json()
+  if(seq!==token)return
+  function draw(){
+   list.replaceChildren()
+   const search=query.value.toLowerCase().trim()
+   const matches=reports.filter(r=>(r.name+' '+r.question).toLowerCase().includes(search))
+   info.textContent=!reports.length?'当前模型还没有已索引的报告。旧版缓存首次按原筛选打开后会加入这里。':
+    matches.length?'共 '+matches.length+' 份 · 按最近提问排序 · 查看不调用模型':'没有匹配的分析，试试其他关键词。'
+   for(const r of matches){
+    const entry=btn(list,'',()=>restore(r))
+    add(entry,'b',r.name)
+    add(entry,'span',r.period+' · '+r.rounds+' 轮问答')
+    add(entry,'div',r.question)
+    add(entry,'em','打开报告 ›')
+   }
+  }
+  query.oninput=draw
+  draw()
+ }catch{if(seq===token)info.textContent='当前服务无法读取历史列表，请重新启动新版分析服务。'}
+ function restore(r){
+  scope=0;el('scope').value=0;el('find').value=el('year').value=''
+  if(!chats[r.chat]||chats[r.chat][1]!==r.name||!analysisSizes[r.choice]){
+   archivedReport(r,seq)
+   return
+  }
+  chat=r.chat;analysisChoice=r.choice
+  el('from').value=r.from;el('to').value=r.to
+  options();openView(4,r)
+ }
+}
+
+async function archivedReport(r,seq){
+ if(seq!==token)return
+ const out=clear('output')
+ out.className='library'
+ el('period').textContent=r.name+' · '+r.period
+ btn(out,'‹ 返回历史分析',()=>openView(5))
+ add(out,'p','原样本与当前数据不一致，正在只读查看旧回答。已停用追问和引用跳转。')
+ const log=add(out,'div','')
+ log.className='reportText'
+ try{
+  const res=await fetch('history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fingerprint:r.fingerprint})})
+  if(!res.ok)throw Error()
+  const turns=await res.json()
+  if(!turns.length)log.textContent='此报告已清除。'
+  for(const turn of turns){
+   add(log,'h3',turn.question).className='asked'
+   const answer=add(log,'div','')
+   if(turn.markup)answer.innerHTML=turn.markup
+   else renderPlainReport(answer,turn.answer||'')
+  }
+ }catch{log.textContent='无法读取旧回答，请返回历史分析后重试。'}
+}
+
+async function analysisPane(data,priorQuestion,saved=null,seq=token){
  const out=clear('output')
  out.className='analysis'
  const rows=[],aliases=new Map([[0,'我']])
@@ -486,11 +571,15 @@ function analysisPane(data,priorQuestion){
   rows.push({i,excerpt:text.slice(0,end)+(cut?'…（截断）':'')})
   budget-=end
  }
+ if(!total&&saved)return archivedReport(saved,seq)
  if(!total){out.textContent='这段时间没有文字或引用回复，请调整日期。';return}
  const messages=rows.reverse().map(({i,excerpt},n)=>{
   if(!aliases.has(who(i)))aliases.set(who(i),'成员'+aliases.size)
   return [n+1,clock(stamp(i)),aliases.get(who(i)),excerpt]
  })
+ const fingerprint=await sampleHash(JSON.stringify([chat,chats[chat][1],messages]))
+ if(seq!==token)return
+ if(saved&&saved.fingerprint!==fingerprint)return archivedReport(saved,seq)
  const setup=add(out,'div','')
  add(setup,'h2','分析哪些内容？')
  const tasks=['归纳主要话题、分歧和讨论结果。','按时间梳理语气变化及对应事件。','整理明确的约定、负责人、期限和未决事项。']
@@ -580,7 +669,7 @@ function analysisPane(data,priorQuestion){
  toolbar.hidden=true
  const send=btn(setup,'确认发送并分析',()=>request('analyze'))
  send.className='submitAI'
- const reload=btn(setup,'重新读取',()=>request('history'))
+ const reload=btn(setup,'刷新本组问答',()=>request('history'))
  const erase=btn(setup,'清除本组问答',()=>{
   if(confirm('删除本机当前样本的全部问答？聊天原文不受影响。'))request('clear')
  })
@@ -590,8 +679,8 @@ function analysisPane(data,priorQuestion){
  const pasted=add(legacy,'textarea','')
  pasted.placeholder='粘贴旧页面的分析结果'
  const store=btn(legacy,'仅保存到本机',()=>request('import'))
- let turns=[],fingerprint,ready=false
- const scopeKey=JSON.stringify([chat,chats[chat][1],messages])
+ let turns=[],ready=false
+ const metadata={chat,name:chats[chat][1],choice:analysisChoice,from:el('from').value,to:el('to').value,period}
  function render(){
   resetPDF()
   toolbar.hidden=!turns.length
@@ -631,11 +720,7 @@ function analysisPane(data,priorQuestion){
   for(const control of controls)control.disabled=true
   status.textContent=action==='analyze'?'正在分析…':'正在更新本机记录…'
   try{
-   if(!fingerprint){
-    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scopeKey))
-    fingerprint=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
-   }
-   const payload={fingerprint,revision:turns.at(-1)?.id??0}
+   const payload={fingerprint,metadata,revision:turns.at(-1)?.id??0}
    if(action==='analyze')Object.assign(payload,{question:q,messages})
    if(action==='import')Object.assign(payload,{question:q,answer:pasted.value})
    const res=await fetch(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
@@ -792,8 +877,10 @@ async function start(){
   if(mode===4&&!$('#year').value)mode=0;render()}
  $('#step').onchange=render;$('#side input').oninput=showList;$('#print').onclick=()=>window.print()
  window.onresize=()=>Object.values(charts).forEach(c=>c.resize())
+ const library=location.hash==='#reports'
  const resume=location.hash.match(/^#analysis=(\d+),(\d+),([\d-]*),([\d-]*)$/)
  render()
+ if(library)openView(5)
  if(resume&&document.querySelector('meta[name=model]')&&chats[+resume[1]]&&analysisSizes[+resume[2]]){
   chat=+resume[1];analysisChoice=+resume[2]
   el('from').value=resume[3];el('to').value=resume[4]
