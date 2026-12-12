@@ -13,16 +13,16 @@ STYLE = """
  @bottom-left{content:"AI 分析仅供参考    ·    方括号对应样本消息编号";color:#57716b;font:8.5pt system-ui}
  @bottom-right{content:counter(page)"   /   "counter(pages);color:#146456;font:10pt system-ui}}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact}
-body{margin:0;color:#1b3232;font:11.5pt/1.65 "PingFang SC",system-ui;overflow-wrap:anywhere}
+body{margin:0;color:#1b3232;font:11pt/1.65 "PingFang SC",system-ui;overflow-wrap:anywhere}
 header{border-top:3px solid #126954;padding:12px 0 8px}
-h1{font:600 23pt/1.4 "PingFang SC",system-ui;margin:0 0 4px}
+h1{font:600 19pt/1.4 "PingFang SC",system-ui;margin:0 0 4px}
 small{color:#506b67;font-size:10pt}
 h2,h3{break-after:avoid;color:#105e50;margin:16px 0 7px;line-height:1.4}
-h2{font-size:16pt}h3{font-size:13pt}p{margin:6px 0;orphans:3;widows:3}
+h2{font-size:14pt}h3{font-size:11pt}p{margin:6px 0;orphans:3;widows:3}
 b{font-weight:600;color:#142f2c}
-i{color:#167562;font:8.5pt/1.4 system-ui;white-space:nowrap;margin-left:2px}
-table{border-collapse:collapse;width:100%;font-size:10.4pt;line-height:1.53;margin:9px 0 13px}
-tr{break-inside:avoid}th,td{padding:6px 8px;text-align:left;vertical-align:top;border-bottom:1px solid #d6e3df}
+i{color:#167562;font:9.5pt/1.4 system-ui;white-space:nowrap;margin-left:2px}
+table{border-collapse:collapse;width:100%;font-size:inherit;line-height:1.5;margin:9px 0 13px}
+tr{break-inside:avoid}th,td{padding:5px 7px;text-align:left;vertical-align:top;border-bottom:1px solid #d6e3df}
 th{background:#195b51;color:white;font-weight:500}
 tbody tr:nth-child(even){background:#f0f6f4}
 td:first-child{font-weight:600;color:#15594e;width:20%}

@@ -324,6 +324,37 @@ const analysisSizes=[[10,500,800],[40,2000,800],[120,6000,800],
                      [500,20000,4000],[1500,50000,8000],[4000,80000,12000]]
 let analysisChoice
 
+// Older local servers return plain Markdown. Build elements directly so that
+// text from the model or an imported report cannot introduce HTML.
+function renderPlainReport(parent,text){
+ function inline(node,value){
+  for(const part of value.split(/(\*\*[^*]+\*\*|\[\d+\])/g)){
+   if(/^\*\*[^*]+\*\*$/.test(part))inline(add(node,'b',''),part.slice(2,-2))
+   else if(/^\[\d+\]$/.test(part))add(node,'i',part)
+   else node.append(part)
+  }
+ }
+ const lines=text.split(/\r?\n/).map(line=>line.trim())
+ for(let n=0;n<lines.length;n++){
+  const line=lines[n]
+  if(!line||line==='---')continue
+  if(line.startsWith('|')&&/^\|[-: |]*-[-: |]*$/.test(lines[n+1]||'')){
+   const table=add(parent,'table','')
+   function row(section,tag,source){
+    const tr=add(section,'tr','')
+    for(const cell of source.slice(1).replace(/\|$/,'').split('|'))inline(add(tr,tag,''),cell.trim())
+   }
+   row(add(table,'thead',''),'th',line)
+   const body=add(table,'tbody','')
+   n++
+   while(lines[n+1]?.startsWith('|'))row(body,'td',lines[++n])
+  }else{
+   const tag=/^#{1,2} /.test(line)?'h2':line.startsWith('### ')?'h3':'p'
+   inline(add(parent,tag,''),line.replace(/^#{1,3} /,'').replace(/^- /,'• '))
+  }
+ }
+}
+
 function analysisPane(data,priorQuestion){
  const out=clear('output')
  out.className='analysis'
@@ -380,10 +411,11 @@ function analysisPane(data,priorQuestion){
  const period=messages[0][1].slice(0,10)+' — '+messages.at(-1)[1].slice(0,10)+'　 /　'+rows.length+' 条消息'
  const toolbar=add(report,'div','')
  toolbar.className='reportTools'
- const font=pick(toolbar,['小号','标准','大号'],1,n=>log.style.fontSize=[15,17,20][n]+'px')
+ const font=pick(toolbar,['小号 15','标准 17','大号 19'],1,n=>log.style.fontSize=[15,17,19][n]+'px')
  font.setAttribute('aria-label','正文字号')
  const pdfButton=btn(toolbar,'PDF 预览',()=>showPDF(false))
  const download=btn(toolbar,'下载 PDF',()=>showPDF(true))
+ const printReport=btn(toolbar,'打印 / 存为 PDF',()=>window.print())
  const frame=add(report,'iframe','')
  frame.title='分析报告 PDF'
  frame.hidden=true
@@ -454,13 +486,18 @@ function analysisPane(data,priorQuestion){
  function render(){
   resetPDF()
   toolbar.hidden=!turns.length
+  const legacyServer=turns.some(t=>!t.markup&&typeof t.answer==='string')
+  pdfButton.hidden=download.hidden=legacyServer
+  printReport.hidden=!legacyServer
   log.replaceChildren()
   for(const [n,turn] of turns.entries()){
    const item=add(log,'div','')
-   add(item,'h3',(n+1)+' · '+turn.question+(turn.imported?'（导入）':'')).className='asked'
+   add(item,'h3',(n+1)+' · '+(turn.question||'分析问题')+(turn.imported?'（导入）':'')).className='asked'
    // The local server escapes model text and emits only fixed formatting tags.
    const body=add(item,'div','')
-   body.innerHTML=turn.markup
+   if(typeof turn.markup==='string'&&turn.markup.trim())body.innerHTML=turn.markup
+   else if(typeof turn.answer==='string'&&turn.answer.trim())renderPlainReport(body,turn.answer)
+   else body.textContent='没有可显示的回答，请重新读取或重启分析服务。'
    for(const cite of body.querySelectorAll('i')){
     const row=rows[Number(cite.textContent.slice(1,-1))-1]
     if(!row)continue
@@ -495,7 +532,7 @@ function analysisPane(data,priorQuestion){
    const res=await fetch(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
    if(!res.ok){
     if(res.status===409)ready=false
-    status.textContent=await res.text()||'请重新启动新版分析服务。'
+    status.textContent=res.status===403?'此服务版本过旧，请重新启动分析服务。':await res.text()||'请重新启动新版分析服务。'
     return
    }
    turns=await res.json()
