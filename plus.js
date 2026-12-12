@@ -1,0 +1,314 @@
+let view=0,token=0,bodyPromise,scope=0,chat=null,ids=[],words='',type='',speaker='',page=0,person=0,focusRow=null
+const el=s=>document.getElementById(s), kinds='文字 图片 表情 语音 视频 分享及文件 通话 名片 位置 系统 其他 引用回复'.split(' ')
+const stamp=i=>records.getUint32(i,true),cid=i=>records.getUint16(i+4,true),who=i=>records.getUint16(i+6,true),kindAt=i=>records.getUint8(i+8)
+const clock=t=>new Date((t+28800)*1000).toISOString().slice(0,19).replace('T',' ')
+const dateAt=i=>dates[day(stamp(i))]
+const tick=()=>new Promise(r=>setTimeout(r,0))
+const clear=s=>{const e=el(s);e.replaceChildren();return e}
+function btn(parent,s,f){return add(parent,'button',s,f)}
+function pick(parent,labels,value,cb){
+ const s=add(parent,'select','')
+ labels.forEach((l,i)=>s.add(new Option(l,i)));s.value=value;s.onchange=()=>cb(+s.value);return s
+}
+function save(name,lines){
+ const a=document.createElement('a');a.download=name
+ a.href=URL.createObjectURL(new Blob(lines,{type:'text/plain;charset=utf-8'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+async function loadBodies(){
+ const bytes=Uint8Array.from(atob(archive[3]),v=>v.charCodeAt(0))
+ const data=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+ if(data.length*9!==records.byteLength)throw Error('记录与正文数量不匹配')
+ return data
+}
+function syncPanel(){
+ const y=el('year').value
+ scope=mode<4?mode:0;chat=id
+ el('from').value=y?y+'-01-01':'';el('to').value=y?y+'-12-31':''
+ el('find').value=''
+ const sc=clear('scope')
+ ;['全部类型','私聊','群聊','其他'].forEach((s,i)=>sc.add(new Option(s,i)))
+ sc.value=scope
+ sc.onchange=()=>{scope=+sc.value;chat=null;el('find').value='';options();resetView()}
+ el('find').oninput=options
+ el('chat').onchange=()=>{chat=el('chat').value===''?null:+el('chat').value;resetView()}
+ el('from').onchange=el('to').onchange=()=>{el('year').value='';refresh()}
+ el('reset').onclick=()=>{el('year').value='';el('from').value=el('to').value='';refresh()}
+ options()
+ for(const k of ['trend','calendar']){
+  charts[k].off('click')
+  charts[k].on('click',p=>{
+   const d=k==='trend'?p.name:p.value[0]
+   if(!d)return
+   el('from').value=d.length===7?d+'-01':d
+   el('to').value=d.length===7?iso(Date.UTC(+d.slice(0,4),+d.slice(5),0)/86400000):d
+   openView(1)
+  })
+ }
+ openView(view)
+}
+function options(){
+ const s=clear('chat'),q=el('find').value.trim().toLowerCase()
+ s.add(new Option('全部会话',''))
+ for(const [k,name,g] of chats)if((!scope||scope===g)&&(!q||name.toLowerCase().includes(q)||k===chat))s.add(new Option(name,k))
+ s.value=chat??''
+ if(el('contactList'))contactList()
+}
+function openView(v){
+ view=v;token++
+ el('dashboard').hidden=!!v;el('plus').hidden=!v;el('detail').hidden=!!v
+ const tabs=clear('tabs')
+ ;['统计概览','聊天记录','词云与词频','双人互动'].forEach((s,i)=>btn(tabs,s,()=>{if(i===0){go(scope,chat);return}openView(i)}).className=i===v?'on':'')
+ if(!v){clear('output');return}
+ if(v===3&&(chat===null||chats[chat][2]!==1)){
+  scope=1;el('scope').value=1;el('find').value=''
+  chat=ranking?.find(a=>id===null&&chats[a[0]]?.[2]===1)?.[0]??null
+  options()
+ }
+ resetView();scrollTo(0,0)
+}
+function resetView(){words=type=speaker='';person=0;focusRow=null;refresh()}
+function refresh(){
+ const seq=++token
+ page=0;ids=[]
+ for(const e of el('output').querySelectorAll('[_echarts_instance_]'))echarts.dispose(e)
+ el('output').className=''
+ clear('extra');const out=clear('output')
+ const a=el('from').value,b=el('to').value
+ $('h1').textContent=['','聊天记录','词云与词频','双人互动'][view]
+ el('period').textContent=(chat===null?el('scope').selectedOptions[0].text:chats[chat][1])+' · '+(a||'最早')+' — '+(b||'最新')
+ if(a&&b&&a>b){out.textContent='请把开始日期调到结束日期之前';return}
+ if(view===3&&(chat===null||chats[chat][2]!==1)){out.textContent='请选择一位私聊联系人';return}
+ for(let i=0;i<records.byteLength;i+=9){
+  if(chat!==null?cid(i)!==chat:scope&&chats[cid(i)][2]!==scope)continue
+  if((a&&dateAt(i)<a)||(b&&dateAt(i)>b))continue
+  ids.push(i)
+ }
+ if(view===3){interaction();return}
+ out.textContent='正在本机读取正文…'
+ ;(bodyPromise??=loadBodies()).then(data=>{
+  if(seq!==token)return
+  return view===1?browserPane(data):cloudPane(data,seq)
+ }).catch(e=>{out.textContent='加载失败，请运行更新统计.command。'+e.message})
+}
+function contactList(){
+ const list=clear('contactList')
+ for(const option of el('chat').options){
+  const b=btn(list,option.text,()=>{el('chat').value=option.value;el('chat').onchange()})
+  if(option.selected)b.className='on'
+ }
+}
+function browserPane(data){
+ const tools=clear('extra'),q=add(tools,'input','')
+ q.placeholder='搜索正文，回车查找';q.value=words
+ const show=i=>{
+  const k=kindAt(i),text=data[i/9]
+  return k===0?text||'[空文字]':'['+kinds[k]+'] '+(k===2?'':text)
+ }
+ let hits=[],size=60
+ function search(){
+  words=q.value.trim();const key=words.toLowerCase()
+  hits=ids.filter(i=>(type===''||kindAt(i)===type)&&(!speaker||(speaker===1)===(who(i)===0))&&(!key||data[i/9].toLowerCase().includes(key)))
+  const pos=focusRow===null?-1:hits.indexOf(focusRow)
+  page=pos<0?Math.max(0,Math.ceil(hits.length/size)-1):Math.floor(pos/size)
+  draw()
+ }
+ q.onkeydown=e=>{if(e.key==='Enter')search()}
+ pick(tools,['全部类型',...kinds],type===''?0:type+1,n=>{type=n?n-1:'';search()})
+ pick(tools,['双方','我发送','其他发送'],speaker||0,n=>{speaker=n;search()})
+ btn(tools,'搜索',search)
+ btn(tools,'清空',resetView)
+ btn(tools,'导出结果 TXT',()=>save('聊天记录.txt',hits.map(i=>clock(stamp(i))+'  '+chats[cid(i)][1]+'  '+people[who(i)]+'\n'+show(i)+'\n\n')))
+ function draw(){
+  const wrapper=clear('output'),left=add(wrapper,'div',''),out=add(wrapper,'div','')
+  wrapper.className='reader';left.id='contactList';contactList()
+  const bar=add(out,'div','');bar.className='pager'
+  const last=Math.max(0,Math.ceil(hits.length/size)-1)
+  for(const [s,n] of [['最早',0],['上一页',page-1],['下一页',page+1],['最新',last]])btn(bar,s,()=>{page=n;draw()}).disabled=n===page||n<0||n>last
+  add(bar,'label',fmt(hits.length)+' 条 · 第 '+(page+1)+' / '+(last+1)+' 页')
+  const box=add(out,'div','');box.className='bubbles'
+  let mark
+  for(const i of hits.slice(page*size,(page+1)*size)){
+   const r=add(box,'div','');r.className=who(i)===0?'mine':''
+   add(r,'label',(chat===null?chats[cid(i)][1]+' · ':'')+people[who(i)]+'　'+clock(stamp(i)))
+   const msg=add(r,'div',show(i))
+   if(focusRow===i){mark=msg;msg.className='target'}
+   if(words||chat===null||type!==''||speaker)btn(r,'查看上下文',()=>{chat=cid(i);options();words=type=speaker='';focusRow=i;refresh()})
+  }
+  focusRow=null
+  if(mark)box.scrollTop=mark.offsetTop-box.clientHeight/2
+  else if(page===last)box.scrollTop=box.scrollHeight
+  if(!hits.length)box.textContent='没有匹配的消息，请调整日期或搜索条件。'
+ }
+ search()
+}
+function locate(i){
+ view=1;openView(1);focusRow=i
+}
+function plot(container,labels,sets){
+ const box=add(container,'div','');box.style.height='245px'
+ const c=echarts.init(box)
+ const observer=new ResizeObserver(()=>{if(!box.isConnected||c.isDisposed())observer.disconnect();else c.resize()});observer.observe(box)
+ c.setOption({...axes(labels),color:[green,orange],animation:false,legend,tooltip:{trigger:'axis',renderMode:'richText'},series:sets.map(([name,data])=>({name,data,type:'bar',barMaxWidth:20}))})
+ return c
+}
+async function cloudPane(data,seq){
+ const peer=chat!==null&&chats[chat][2]===1?(chats[chat][1]||'对方'):'其他'
+ const bar=clear('extra'),out=clear('output')
+ pick(bar,['全部词汇','我常用','对方常用','双方共同','仅我使用','仅对方使用'],person,n=>{person=n;draw()})
+ const info=add(bar,'label','分析中…'),map=new Map(),stickers=new Map(),phrases=new Map()
+ const stop=new Set('我们 你们 他们 她们 自己 就是 这个 那个 还是 什么 怎么 一个 没有 可以 但是 然后 现在 已经 所以 因为 时候 觉得 这样 知道 不是 如果 还有 真的 这么 那么 不要 不会 也是 一下 那些 这些 可能 只是 比较'.split(' '))
+ const seg=new Intl.Segmenter('zh-CN',{granularity:'word'})
+ function count(m,k,i){
+  if(!m.has(k))m.set(k,[0,0,i])
+  m.get(k)[who(i)===0?0:1]++
+ }
+ let j=0,last=performance.now(),done=false
+ for(const i of ids){
+  if(++j%2000===0&&performance.now()-last>60){
+   info.textContent='本地分词 '+pct(j,ids.length);await tick();if(token!==seq)return;last=performance.now()
+  }
+  const s=data[i/9]
+  if(!s)continue
+  if(kindAt(i)===2){count(stickers,s,i);continue}
+  if(![0,11].includes(kindAt(i)))continue
+  if(s.length<=14)count(phrases,s,i)
+  for(const m of s.matchAll(/\[[^\[\]\n]{1,8}\]|\p{Extended_Pictographic}/gu))count(stickers,m[0],i)
+  for(const part of seg.segment(s.toLowerCase().replace(/https?:\/\/\S+|\[[^\]]{1,8}\]/g,' '))){
+   const w=part.segment
+   if(part.isWordLike&&w.length>=2&&w.length<=20&&!stop.has(w)&&!/^\d+$/.test(w))count(map,w,i)
+  }
+ }
+ done=true;draw()
+ function draw(){
+  if(!done)return
+  for(const e of out.querySelectorAll('[_echarts_instance_]'))echarts.dispose(e)
+  out.replaceChildren()
+  const score=([a,b])=>person===1?a:person===2?b:person===3?a&&b?a+b:0:person===4?b?0:a:person===5?a?0:b:a+b
+  const order=m=>[...m].filter(r=>score(r[1])).sort((a,b)=>score(b[1])-score(a[1]))
+  const sorted=order(map)
+  info.textContent=fmt(sorted.length)+' 个词 · 点击查看月趋势和首次出现'
+  const cloud=add(out,'section','');cloud.className='cloud'
+  const detail=add(out,'section','')
+  const pair=add(out,'div','');pair.className='pair'
+  const norm=sorted.length?Math.sqrt(score(sorted[0][1])):1
+  for(const [w,v] of sorted.slice(0,72).sort((a,b)=>a[0].localeCompare(b[0]))){
+   const b=btn(cloud,w,()=>inspect(w,v));b.style.fontSize=(13+37*Math.sqrt(score(v))/norm)+'px'
+   b.title=w+' · '+score(v)
+  }
+  if(!sorted.length){cloud.textContent='此范围下没有符合条件的词';detail.hidden=true}
+  function inspect(w,v){
+   for(const e of detail.querySelectorAll('[_echarts_instance_]'))echarts.dispose(e)
+   detail.replaceChildren()
+   const m=new Map(),first=firstOf(w)
+   function firstOf(word){
+    let first
+    for(const i of ids){
+     if(![0,11].includes(kindAt(i))||!data[i/9].toLowerCase().includes(word))continue
+     const k=dateAt(i).slice(0,7)
+     for(const p of seg.segment(data[i/9].toLowerCase().replace(/https?:\/\/\S+|\[[^\]]{1,8}\]/g,' '))){
+      if(p.segment!==word)continue
+      if(!m.has(k))m.set(k,[0,0])
+      m.get(k)[who(i)===0?0:1]++
+      if(first===undefined&&(person!==1||who(i)===0)&&(person!==2||who(i)!==0))first=i
+     }
+    }
+    return first??v[2]
+   }
+   add(detail,'h2',w+'　我 '+fmt(v[0])+' 次 · '+peer+' '+fmt(v[1])+' 次')
+   btn(detail,'首次出现 '+clock(stamp(first))+' ↗',()=>locate(first))
+   btn(detail,'搜索相关消息',()=>{openView(1);words=w})
+   plot(detail,[...m.keys()],[['我',[...m.values()].map(a=>a[0])],[peer,[...m.values()].map(a=>a[1])]])
+  }
+  function table(parent,title,rows,mode){
+   const box=add(parent,'section','');add(box,'h2',title+'　·　我 / '+peer)
+   const list=add(box,'div','');list.className='scrollList'
+   for(const [w,v] of rows.slice(0,150)){
+    const label=mode===2&&w.length===32?'表情包 '+w.slice(0,7):w
+    const b=btn(list,'',()=>mode?locate(v[2]):inspect(w,v))
+    add(b,'span',label);add(b,'b',fmt(v[0])+' / '+fmt(v[1]))
+   }
+   if(!rows.length)list.textContent='暂无记录'
+  }
+  table(pair,'词频排行',sorted,0)
+  const right=add(pair,'div','')
+  table(right,'常发短句',order(phrases).filter(r=>score(r[1])>1),1)
+  table(right,'表情排行',order(stickers),2)
+  if(sorted.length)inspect(...sorted[0])
+ }
+}
+let gap=30
+function interaction(){
+ const bar=clear('extra'),out=clear('output')
+ add(bar,'label','超过以下间隔算新对话')
+ pick(bar,['15 分钟','30 分钟','1 小时','3 小时','6 小时'],[15,30,60,180,360].indexOf(gap),n=>{gap=[15,30,60,180,360][n];interaction()})
+ const valid=ids.filter(i=>kindAt(i)!==9&&who(i)!==1)
+ if(!valid.length){out.textContent='暂无可统计的双方消息';return}
+ const months=new Map(),daily=new Map(),both=[0,1].map(()=>({start:0,reply:[],text:0,len:0,long:0,morning:0,night:0,greet:0,sleep:0}))
+ let prev=null,longest=0,after=null,minutes=0,span=0,maxSpan=0
+ for(const i of valid){
+  const date=dateAt(i),mo=date.slice(0,7),t=stamp(i),n=who(i)===0?0:1,h=Math.floor(t/3600+8)%24
+  if(!months.has(mo))months.set(mo,[0,0,0,0])
+  if(!daily.has(date))daily.set(date,0)
+  const m=months.get(mo),s=both[n];m[n]++
+  if(h>=5&&h<9)s.morning++
+  if(h>=23||h<5)s.night++
+  const delta=prev===null?Infinity:t-stamp(prev)
+  if(prev!==null&&delta>longest){longest=delta;after=[prev,i]}
+  if(delta>gap*60){s.start++;m[n+2]++;span=0}
+  else{
+   if(who(i)!==who(prev))s.reply.push(delta)
+   minutes+=delta/60;span+=delta;maxSpan=Math.max(maxSpan,span)
+   const today=Math.min(delta,(t+28800)%86400)
+   daily.set(date,daily.get(date)+today/60)
+   if(today<delta){const d=dateAt(prev);daily.set(d,daily.get(d)+(delta-today)/60)}
+  }
+  prev=i
+ }
+ const pair=add(out,'div','');pair.className='pair'
+ const summary=add(pair,'section',''),marks=add(pair,'section','')
+ add(summary,'h2','对话节奏')
+ const duration=t=>t>=86400?(t/86400).toFixed(1)+' 天':t>=3600?(t/3600).toFixed(1)+' 小时':t>=60?(t/60).toFixed(1)+' 分钟':t+' 秒'
+ function line(p,...values){const r=add(p,'div','');r.className='statline';values.forEach(v=>add(r,'span',v))}
+ line(summary,'对话段数',fmt(both[0].start+both[1].start))
+ line(summary,'估算交流时长',duration(Math.round(minutes*60)))
+ line(summary,'每个活跃日平均',duration(Math.round(minutes*60/daily.size)))
+ line(summary,'最长连续对话',duration(maxSpan))
+ if(after){line(summary,'最长消息间隔',duration(longest));btn(summary,clock(stamp(after[0]))+' → '+clock(stamp(after[1])),()=>locate(after[1]))}
+ add(marks,'h2','消息里程碑 · 所选时段')
+ for(const n of new Set([1,100,1000,10000,50000,100000,200000,300000,400000,500000,valid.length])){
+  if(n<=valid.length)btn(marks,'第 '+fmt(n)+' 条　'+clock(stamp(valid[n-1])),()=>locate(valid[n-1]))
+ }
+ const stats=add(out,'section','')
+ function statsTable(){
+  stats.replaceChildren();add(stats,'h2','双方对比')
+  line(stats,'指标','我','对方')
+  function row(name,fn){line(stats,name,...both.map(fn))}
+  row('发起对话',s=>fmt(s.start)+' 次 · '+pct(s.start,both[0].start+both[1].start))
+  row('回复次数',s=>fmt(s.reply.length))
+  row('回复中位数',s=>{const a=s.reply.sort((a,b)=>a-b),j=a.length>>1;return a.length?duration(a.length%2?a[j]:(a[j]+a[j-1])/2):'—'})
+  row('10 秒内回复',s=>s.reply.length?pct(s.reply.filter(t=>t<=10).length,s.reply.length):'—')
+  row('清晨 05–09 时',s=>fmt(s.morning)+' 条')
+  row('深夜 23–05 时',s=>fmt(s.night)+' 条')
+  row('早安 / 晚安',s=>s.greet+' / '+s.sleep)
+  row('文字平均长度',s=>s.text?(s.len/s.text).toFixed(1)+' 字':'—')
+  row('长消息 ≥50 字',s=>s.text?pct(s.long,s.text):'—')
+ }
+ add(stats,'label','正在统计文字…')
+ ;(bodyPromise??=loadBodies()).then(data=>{
+  if(!stats.isConnected)return
+  for(const i of valid){
+   if(![0,11].includes(kindAt(i))||!data[i/9])continue
+   const s=both[who(i)===0?0:1],text=data[i/9],len=Array.from(text.trim()).length
+   s.text++;s.len+=len;s.long+=len>=50;s.greet+=/早安|早上好/.test(text);s.sleep+=/晚安/.test(text)
+  }
+  statsTable()
+ }).catch(()=>stats.textContent='正文读取失败')
+ const cols=add(out,'div','');cols.className='pair'
+ for(const n of [0,2]){
+  const box=add(cols,'section','');add(box,'h2',n?'每月主动发起次数':'每月消息数')
+  plot(box,[...months.keys()],[['我',[...months.values()].map(m=>m[n])],['对方',[...months.values()].map(m=>m[n+1])]])
+ }
+ const time=add(out,'section','');add(time,'h2','每天估算交流时长 · 分钟')
+ plot(time,[...daily.keys()],[['分钟',[...daily.values()].map(t=>+t.toFixed(1))]])
+ add(out,'p','排除系统和未知发送者。段内换人时用相邻消息的时间差估算回复速度。时长为各段首末消息跨度之和，含等待时间，单条记零。图表只显示有记录的日期和月份。早晚安按文字匹配，间隔可能受记录缺失影响。')
+}

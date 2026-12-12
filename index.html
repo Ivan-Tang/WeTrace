@@ -1,0 +1,20 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'self' 'unsafe-inline';connect-src 'none'"><title>WeTrace · 微信聊天统计</title>
+<link rel=stylesheet href=style.css>
+<aside><strong><svg width="34" height="34" viewBox="0 0 34 34"><path fill="#147b65" d="M1 14Q1 1 17 1T33 14Q33 28 16 28L6 33L7 26Q1 23 1 14"/><path stroke="white" stroke-linecap="round" stroke-width="3" d="M10 14v4m7-9v11m7-8v5"/></svg>WeTrace</strong>
+<nav></nav><small>●　离线存档<br>　　上海时间 · UTC+8</small></aside>
+<main><header><div><label id=period>正在整理时间线…</label><h1>消息总览</h1></div><div id=tools><select id=year aria-label="年份"></select><button id=print>导出 PDF ↗</button></div></header>
+<div id=detail></div><div id="tabs"></div>
+<div id="plus" hidden>
+<div class="filters"><select id="scope" aria-label="会话类型"></select><input id="find" placeholder="查找会话"><select id="chat" aria-label="选择会话"></select><input id="from" type="date" aria-label="起始日期">至<input id="to" type="date" aria-label="结束日期"><button id="reset">不限日期</button></div>
+<div id="extra"></div><div id="output"></div></div>
+<div id=dashboard><div id=metrics></div>
+<div class=layout><div class=left>
+<section><div class=row><h2>消息趋势</h2><select id=step aria-label="时间粒度"><option>按月</option><option>按日</option></select></div><div id=trend></div></section>
+<section><div class=row><h2>活跃时段</h2><label id=peak></label></div><div id=hours></div></section>
+</div>
+<section id=side><div class=row><h2 id=rankTitle>会话排行</h2><button id=csv>CSV ↓</button></div><input type=search placeholder="搜索会话" aria-label="搜索排行"><div id=list></div></section>
+</div>
+<section><div class=row><h2>每日足迹</h2><label id=best></label></div><div id=calendar></div></section>
+<div class=pair><section><h2>消息类型</h2><div id=types></div></section><section><h2>一周分布</h2><div id=week></div></section></div>
+</div><footer>统计包含系统记录。收发按分库发送者标识计算，其他含服务号、企业账号及助手。年度与双人报告可通过打印保存为 PDF。</footer></main>
+<script src=vendor/echarts.min.js></script><script src=data.js></script><script src=plus.js></script><script src=app.js></script></html>

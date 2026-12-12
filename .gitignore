@@ -1,0 +1,15 @@
+data.js
+.DS_Store
+__pycache__/
+*.txt
+*.csv
+*.pdf
+
+*.db*
+*.sqlite*
+*.json
+.env*
+.venv/
+decrypted/
+exported/
+!requirements.txt
